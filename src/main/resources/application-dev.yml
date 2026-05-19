@@ -69,3 +69,5 @@ chatbi:
     api-host: https://api.deepseek.com
     api-key: your-api-key-here
     model-name: deepseek-chat
+    temperature: 0.1
+    max-tokens: 2048

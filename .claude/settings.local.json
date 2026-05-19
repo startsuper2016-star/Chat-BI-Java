@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mvn spring-boot:run)",
+      "WebFetch(domain:github.com)",
+      "Bash(curl -s \"https://api.github.com/repos/centralkindom3/SQLbot/contents/\")",
+      "Bash(python3 -c \"import sys,json; items=json.load\\(sys.stdin\\); [print\\(f'{i[\\\\\"type\\\\\"]:4s} {i[\\\\\"name\\\\\"]}'\\) for i in items]\")",
+      "Bash(curl -s \"https://api.github.com/repos/dataease/SQLBot/contents/\")",
+      "Bash(python3 -c ' *)",
+      "Bash(curl -sL \"https://api.github.com/repos/dataease/SQLBot/contents/backend/apps/datasource/crud/field.py\")",
+      "Bash(node -e \"const d=require\\('fs'\\).readFileSync\\(0,'utf8'\\);const i=JSON.parse\\(d\\);if\\(i.content\\)console.log\\(Buffer.from\\(i.content,'base64'\\).toString\\('utf8'\\)\\);\")"
+    ]
+  }
+}

@@ -37,3 +37,11 @@
     </description>
   </rule>
 </Rules>
+
+<!-- Few-shot 示例（可根据业务场景补充） -->
+<sql-examples>
+  <sql-example>
+    <expression>良率 = OK_QTY / TOTAL_QTY * 100</expression>
+    <sql>SELECT ${t_metrics_data.OK_QTY} / NULLIF(${t_metrics_data.TOTAL_QTY}, 0) * 100 AS 良率 FROM ${t_metrics_data}</sql>
+  </sql-example>
+</sql-examples>
