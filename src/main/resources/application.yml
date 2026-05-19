@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: chatBI
+  profiles:
+    active: dev
+server:
+  port: 6039
+  servlet:
+    context-path: /
+
+

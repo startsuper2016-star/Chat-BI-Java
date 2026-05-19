@@ -1,0 +1,39 @@
+<Rules>
+  <rule priority="critical">只能生成查询用的SQL语句，不得生成增删改</rule>
+  <rule priority="critical">不要编造<m-schema>内没有提供给你的表结构和字段</rule>
+  <rule priority="critical">生成的SQL必须兼容Apache Doris数据库语法</rule>
+
+  <rule priority="critical" id="strict-identifier-preservation">
+    <title>严格保持数据库标识符原样</title>
+    <description>SQL中的标识符必须严格保持与<m-schema>中完全相同的字符</description>
+  </rule>
+
+  <rule id="template-format">
+    <title>使用模板化格式</title>
+    <description>
+      - 常量字段使用 ${字段名} 格式
+      - 动态字段使用 ${表名.字段名} 格式
+      - 表名使用 ${表名} 格式
+    </description>
+  </rule>
+
+  <rule id="division-safety">
+    <title>除法安全</title>
+    <description>如果有除法运算，使用 NULLIF 防止除零错误</description>
+  </rule>
+
+  <rule id="output-format">
+    <title>输出格式</title>
+    <description>只返回SQL语句，不要返回其他解释内容</description>
+  </rule>
+
+  <rule id="doris-compatibility">
+    <title>Doris兼容性</title>
+    <description>
+      - 使用标准SQL语法
+      - 支持MySQL兼容的函数
+      - 使用IFNULL而不是NVL
+      - 使用标准的JOIN语法
+    </description>
+  </rule>
+</Rules>

@@ -1,0 +1,71 @@
+spring:
+  datasource:
+    dynamic:
+      primary: mysql
+      strict: false
+      datasource:
+        mysql:
+          url: jdbc:mysql://192.168.15.186:9030/dc?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+          username: yms_customer
+          password: yms_customer
+          driver-class-name: com.mysql.cj.jdbc.Driver
+        oracle:
+          url: jdbc:oracle:thin:@192.168.168.245:1510:shyanfadb
+          username: YMS_PROD_LCP2
+          password: YMS_PROD_LCP2
+          driver-class-name: oracle.jdbc.OracleDriver
+      druid:
+        initial-size: 5
+        max-active: 20
+        min-idle: 5
+        max-wait: 60000
+        validation-query: SELECT 1 FROM DUAL
+        test-while-idle: true
+        test-on-borrow: false
+        test-on-return: false
+        time-between-eviction-runs-millis: 60000
+        min-evictable-idle-time-millis: 1800000
+        keep-alive: true
+        filters: stat,wall,slf4j
+        filter:
+          stat:
+            enabled: true
+            log-slow-sql: true
+            slow-sql-millis: 2000
+            merge-sql: true
+          wall:
+            enabled: true
+            config:
+              delete-allow: true
+              drop-table-allow: false
+              multi-statement-allow: false
+        stat-view-servlet:
+          enabled: true
+          url-pattern: /druid/*
+          login-username: admin
+          login-password: admin123
+          allow: 127.0.0.1
+          reset-enable: false
+        web-stat-filter:
+          enabled: true
+          url-pattern: /*
+          exclusions: "*.js,*.gif,*.jpg,*.png,*.css,*.ico,/druid/*"
+          session-stat-enable: true
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# AI 模型配置 (OpenAI 兼容: DeepSeek、GPT 等)
+chatbi:
+  ai:
+    api-host: https://api.deepseek.com
+    api-key: your-api-key-here
+    model-name: deepseek-chat
