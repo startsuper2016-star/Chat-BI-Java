@@ -1,6 +1,7 @@
 package com.glory.data.ai.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -56,4 +57,8 @@ public class YmsMetrParaValConf {
     private String metricsRuleName;
     /** 参数类型：S-常量参数，D-动态参数 */
     private String paramType;
+
+    /** 列名中文描述（关联 YMS_METR_PARA_CONF） */
+    @TableField(exist = false)
+    private String colName;
 }

@@ -1,15 +1,20 @@
 请根据以下指标计算表达式生成SQL模板：
 
+<expression-info>
 表达式: ${expression}
+表达式描述: ${expressionDesc}
+${fieldDesc}
+${naturalQuery}
+</expression-info>
 
 要求：
-1. 参考<expression-fields>中的占位符命名规则和字段映射关系
-2. 表名变量使用 ${tb_d_变量名} 格式，常量使用 ${s_变量名} 格式
+1. 参考上方表达式信息中的字段映射关系和占位符格式
+2. 动态字段使用 ${表名.列名} 格式，常量使用 ${s_变量名} 格式
 3. 生成完整的SELECT语句模板
 4. 确保SQL兼容Apache Doris数据库
 5. 使用NULLIF防止除零错误
 
 请以JSON格式返回，格式如下：
-{"sqlTemplate": "SELECT ${tb_d_OK_QTY} / NULLIF(${tb_d_TOTAL_QTY}, 0) * 100 AS 良率 FROM ${tb_d_OK_QTY}"}
+{"sqlTemplate": "SELECT ${t_metrics_data.PROD_CODE} AS PROD_CODE, ${t_metrics_data.STEP_CODE} AS STEP_CODE, ${t_metrics_data.OK_QTY} / NULLIF(${t_metrics_data.TOTAL_QTY}, 0) * 100 AS RATE FROM ${t_metrics_data}"}
 
 注意：只返回JSON，不要返回其他内容。

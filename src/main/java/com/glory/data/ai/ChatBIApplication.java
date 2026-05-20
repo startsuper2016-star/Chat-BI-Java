@@ -6,10 +6,10 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
 @MapperScan("com.glory.data.ai.mapper")
-public class ChatBiApplication {
+public class ChatBIApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(ChatBiApplication.class, args);
+		SpringApplication.run(ChatBIApplication.class, args);
 	}
 
 }

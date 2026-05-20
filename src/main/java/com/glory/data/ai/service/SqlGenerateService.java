@@ -36,63 +36,56 @@ public class SqlGenerateService {
     // ==================== 公开接口 ====================
 
     public ExpressionResponse generate(ExpressionRequest req) {
+        // 1. 根据规则编码查询规则记录
         YmsMetrRuleConf ruleConf = ruleConfService.getByCode(req.getExpressionCode());
         if (ruleConf == null) {
-            throw new RuntimeException("未找到表达式规则配置: " + req.getExpressionCode());
+            throw new RuntimeException("未找到计算公式规则配置: " + req.getExpressionCode());
         }
 
-        String expression = ruleConf.getMetricsCalculateRule();
-        List<YmsMetrParaValConf> allConfigs = paraValConfService.listFieldConfigs(null);
-        List<YmsMetrParaValConf> usedFields = analyzeExpressionFields(expression, allConfigs);
+        // 2. 根据规则ID + 业务上下文查询字段配置（productCode区分不同业务的参数值）
+        List<YmsMetrParaValConf> usedFields = paraValConfService.listByRuleIdAndContext(
+                ruleConf.getId());
 
-        // 组装上下文
+        // 2.1 关联 YmsMetrParaConf 获取列名中文描述
+        enrichColNames(usedFields);
+
+        String expression = ruleConf.getMetricsCalculateRule();
+
+        // 3. 组装上下文
         String mSchema = buildMSchema(usedFields);
         String fieldDesc = buildExpressionFieldDesc(usedFields);
 
-        // 调用 LLM 生成 SQL 模板 JSON（带重试校验）
-        String llmJson = callLlmWithRetry(expression, mSchema, fieldDesc, usedFields);
+        // 4. 调用 LLM 生成 SQL 模板 JSON（带重试校验）
+        String expressionDesc = ruleConf.getMetricsDesc();
+        String naturalQuery = req.getNaturalQuery();
+        String llmJson = callLlmWithRetry(expression, expressionDesc, naturalQuery, mSchema, fieldDesc, usedFields);
 
-        // 解析 JSON → SqlTemplateResult
+        // 5. 解析 JSON → SqlTemplateResult
         SqlTemplateResult templateResult = parseTemplateJson(llmJson);
 
-        // 组装响应
+        // 6. 组装响应
         ExpressionResponse response = new ExpressionResponse();
         response.setExpressionCode(req.getExpressionCode());
         response.setExpression(expression);
         response.setExpressionDesc(ruleConf.getMetricsDesc());
         response.setSqlTemplate(templateResult.getSqlTemplate());
-        response.setFields(buildFieldInfos(usedFields, getFieldDescriptions(usedFields)));
+        response.setFields(buildFieldInfos(usedFields));
         response.setTables(buildTableInfos(usedFields));
         return response;
     }
 
-    public SqlTemplateResult generateSqlTemplate(String expressionCode) {
-        YmsMetrRuleConf ruleConf = ruleConfService.getByCode(expressionCode);
-        if (ruleConf == null) {
-            throw new RuntimeException("未找到表达式规则配置: " + expressionCode);
-        }
-
-        String expression = ruleConf.getMetricsCalculateRule();
-        List<YmsMetrParaValConf> allConfigs = paraValConfService.listFieldConfigs(null);
-        List<YmsMetrParaValConf> usedFields = analyzeExpressionFields(expression, allConfigs);
-
-        String mSchema = buildMSchema(usedFields);
-        String fieldDesc = buildExpressionFieldDesc(usedFields);
-
-        String llmJson = callLlmWithRetry(expression, mSchema, fieldDesc, usedFields);
-        return parseTemplateJson(llmJson);
-    }
 
     // ==================== LLM 调用 + 重试 ====================
 
-    private String callLlmWithRetry(String expression, String mSchema, String fieldDesc,
+    private String callLlmWithRetry(String expression, String expressionDesc, String naturalQuery,
+                                     String mSchema, String fieldDesc,
                                      List<YmsMetrParaValConf> usedFields) {
         int maxRetries = 2;
         String lastResult = "";
         String feedback = "";
 
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
-            String result = callLlm(expression, mSchema, fieldDesc, feedback);
+            String result = callLlm(expression, expressionDesc, naturalQuery, mSchema, fieldDesc, feedback);
 
             // 尝试解析 JSON
             SqlTemplateResult parsed = tryParseJson(result);
@@ -115,7 +108,8 @@ public class SqlGenerateService {
         return lastResult;
     }
 
-    private String callLlm(String expression, String mSchema, String fieldDesc, String feedback) {
+    private String callLlm(String expression, String expressionDesc, String naturalQuery,
+                            String mSchema, String fieldDesc, String feedback) {
         try {
             OpenAiChatModel model = OpenAiChatModel.builder()
                     .baseUrl(chatModelConfig.getApiHost())
@@ -123,6 +117,10 @@ public class SqlGenerateService {
                     .modelName(chatModelConfig.getModelName())
                     .temperature(chatModelConfig.getTemperature())
                     .maxTokens(chatModelConfig.getMaxTokens())
+                    .timeout(chatModelConfig.getTimeout())
+                    .maxRetries(chatModelConfig.getMaxRetries())
+                    .logRequests(chatModelConfig.getLogRequests())
+                    .logResponses(chatModelConfig.getLogResponses())
                     .build();
 
             List<ChatMessage> messages = new ArrayList<>();
@@ -134,26 +132,25 @@ public class SqlGenerateService {
             messages.add(UserMessage.from(promptTemplateService.loadTemplate("sql-generate-rules")));
             messages.add(AiMessage.from("我已掌握所有SQL生成规则，包括模板化格式要求和Doris数据库兼容性要求。"));
 
-            // 3. 表结构 + 表达式字段说明
+            // 3. 表结构信息
             String schemaPrompt = String.format("""
                     以下是数据库与表结构信息，你生成的SQL使用到的表名与字段必须在提供的范围内。
 
-                    <Info>
                     <m-schema>
                     %s
                     </m-schema>
-
-                    <expression-fields>
-                    %s
-                    </expression-fields>
-                    </Info>
-                    """, mSchema, fieldDesc);
+                    """, mSchema);
             messages.add(UserMessage.from(schemaPrompt));
-            messages.add(AiMessage.from("我已确认数据库信息，包括表结构、字段类型（常量/动态）和字段映射关系。"));
+            messages.add(AiMessage.from("我已确认数据库信息，包括表结构和字段类型。"));
 
-            // 4. 用户问题（表达式 + 输出格式要求）
+            // 4. 用户问题（表达式 + 字段描述 + 输出格式要求）
+            String naturalQueryLine = (naturalQuery != null && !naturalQuery.isBlank())
+                    ? "SQL要求: " + naturalQuery : "";
             String userQuestion = promptTemplateService.loadAndRender("sql-generate-user",
-                    Map.of("expression", expression));
+                    Map.of("expression", expression,
+                            "expressionDesc", expressionDesc != null ? expressionDesc : "",
+                            "naturalQuery", naturalQueryLine,
+                            "fieldDesc", fieldDesc));
             messages.add(UserMessage.from(userQuestion));
 
             // 5. 重试反馈（如果有）
@@ -227,26 +224,52 @@ public class SqlGenerateService {
             return errors;
         }
 
-        // 收集合法的占位符名称（tb_d_ 和 s_ 前缀）
-        Set<String> validVarNames = new HashSet<>();
+        // 收集合法的常量占位符 ${s_变量名}
+        Set<String> validConstPlaceholders = new HashSet<>();
         for (YmsMetrParaValConf field : usedFields) {
             if ("S".equalsIgnoreCase(field.getParamType())) {
-                validVarNames.add("s_" + field.getParamName());
-            } else if ("D".equalsIgnoreCase(field.getParamType())) {
-                validVarNames.add("tb_d_" + field.getParamName());
+                validConstPlaceholders.add("s_" + field.getParamName());
             }
         }
 
-        // 提取 SQL 中所有 ${...} 占位符，校验命名格式和合法性
+        // 收集配置范围内的表名及其列信息（LLM可使用表的任意列，不限于配置的动态字段）
+        Set<String> validTableNames = new LinkedHashSet<>();
+        Map<String, Set<String>> tableColumnsMap = new HashMap<>();
+        for (YmsMetrParaValConf field : usedFields) {
+            if ("D".equalsIgnoreCase(field.getParamType()) && field.getParamTableName() != null) {
+                validTableNames.add(field.getParamTableName());
+            }
+        }
+        for (String tableName : validTableNames) {
+            Set<String> columns = schemaQueryService.queryTableColumns(tableName).stream()
+                    .map(ColumnInfo::getColumnName)
+                    .collect(Collectors.toSet());
+            tableColumnsMap.put(tableName, columns);
+        }
+
+        // 提取 SQL 中所有 ${...} 占位符，校验合法性
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\$\\{([^}]+)\\}").matcher(sqlTemplate);
         while (matcher.find()) {
             String varName = matcher.group(1);
-            // 检查前缀格式
-            if (!varName.startsWith("tb_d_") && !varName.startsWith("s_")) {
-                errors.add("占位符命名不符合规范(需tb_d_或s_前缀): ${" + varName + "}");
-            }
-            // 检查是否在合法范围内
-            if (!validVarNames.contains(varName)) {
+            if (varName.contains(".")) {
+                // 动态字段占位符：${表名.列名}
+                String[] parts = varName.split("\\.", 2);
+                String tableName = parts[0];
+                String colName = parts[1];
+                if (!validTableNames.contains(tableName)) {
+                    errors.add("占位符引用了未配置的表: ${" + varName + "}");
+                } else if (!tableColumnsMap.getOrDefault(tableName, Set.of()).contains(colName)) {
+                    errors.add("占位符引用了表中不存在的列: ${" + varName + "}");
+                }
+            } else if (varName.startsWith("s_")) {
+                // 常量占位符：${s_变量名}
+                if (!validConstPlaceholders.contains(varName)) {
+                    errors.add("未知常量占位符: ${" + varName + "}");
+                }
+            } else if (validTableNames.contains(varName)) {
+                // 纯表名占位符：${表名}（用于 FROM 子句）
+                // 合法，跳过
+            } else {
                 errors.add("未知占位符: ${" + varName + "}");
             }
         }
@@ -266,55 +289,46 @@ public class SqlGenerateService {
         return errors;
     }
 
-    // ==================== 表达式字段分析 ====================
-
-    private List<YmsMetrParaValConf> analyzeExpressionFields(String expression,
-                                                              List<YmsMetrParaValConf> fieldConfigs) {
-        Map<String, YmsMetrParaValConf> configMap = fieldConfigs.stream()
-                .filter(c -> c.getParamName() != null)
-                .collect(Collectors.toMap(
-                        c -> c.getParamName().trim().toUpperCase(),
-                        c -> c, (a, b) -> a, LinkedHashMap::new));
-
-        List<YmsMetrParaValConf> usedFields = new ArrayList<>();
-        Set<String> processed = new HashSet<>();
-
-        for (String token : expression.split("[\\s\\+\\-\\*\\/\\(\\)\\,\\>\\<\\=\\!]+")) {
-            if (token.isEmpty()) continue;
-            String key = token.trim().toUpperCase();
-            if (processed.contains(key)) continue;
-            YmsMetrParaValConf config = configMap.get(key);
-            if (config != null) {
-                usedFields.add(config);
-                processed.add(key);
-            }
-        }
-        return usedFields;
-    }
-
     private String buildExpressionFieldDesc(List<YmsMetrParaValConf> usedFields) {
         StringBuilder desc = new StringBuilder();
-        desc.append("占位符命名规则：\n");
-        desc.append("  - 表名变量使用 ${tb_d_变量名} 格式，如 ${tb_d_OK_QTY}\n");
-        desc.append("  - 常量变量使用 ${s_变量名} 格式，如 ${s_THRESHOLD}\n\n");
-        desc.append("表达式字段列表：\n");
-        for (YmsMetrParaValConf field : usedFields) {
-            if ("S".equalsIgnoreCase(field.getParamType())) {
-                desc.append("  - ").append(field.getParamName())
-                        .append(": 常量 → 占位符 ${s_").append(field.getParamName()).append("}");
-                if (field.getParamValue() != null) {
-                    desc.append("，默认值 = ").append(field.getParamValue());
+        desc.append("字段说明：\n");
+
+        List<YmsMetrParaValConf> dynamicFields = usedFields.stream()
+                .filter(f -> "D".equalsIgnoreCase(f.getParamType()))
+                .toList();
+        List<YmsMetrParaValConf> staticFields = usedFields.stream()
+                .filter(f -> "S".equalsIgnoreCase(f.getParamType()))
+                .toList();
+
+        if (!dynamicFields.isEmpty()) {
+            desc.append("【动态字段】（来自数据库表，使用 ${表名.列名} 占位符）\n");
+            for (YmsMetrParaValConf field : dynamicFields) {
+                desc.append("  - ").append(field.getParamName());
+                if (field.getColName() != null) {
+                    desc.append("（").append(field.getColName()).append("）");
                 }
-            } else if ("D".equalsIgnoreCase(field.getParamType())) {
-                desc.append("  - ").append(field.getParamName())
-                        .append(": 表字段 → 占位符 ${tb_d_").append(field.getParamName()).append("}");
                 if (field.getParamTableName() != null && field.getParamCol() != null) {
-                    desc.append("，实际表.").append(field.getParamTableName())
-                            .append(".").append(field.getParamCol());
+                    desc.append(" → ").append(field.getParamTableName()).append(".").append(field.getParamCol());
+                    desc.append(" → 占位符 ${").append(field.getParamTableName()).append(".").append(field.getParamCol()).append("}");
                 }
+                desc.append("\n");
             }
-            desc.append("\n");
         }
+
+        if (!staticFields.isEmpty()) {
+            desc.append("【常量字段】（配置的固定值，使用 ${s_变量名} 占位符）\n");
+            for (YmsMetrParaValConf field : staticFields) {
+                desc.append("  - ").append(field.getParamName());
+                if (field.getColName() != null) {
+                    desc.append("（").append(field.getColName()).append("）");
+                }
+                if (field.getParamValue() != null) {
+                    desc.append(" = ").append(field.getParamValue());
+                }
+                desc.append(" → 占位符 ${s_").append(field.getParamName()).append("}\n");
+            }
+        }
+
         return desc.toString();
     }
 
@@ -329,14 +343,24 @@ public class SqlGenerateService {
                 .map(YmsMetrParaValConf::getParamTableName)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        schema.append("【DB_ID】 metrics_db\n");
+        if (tableNames.isEmpty()) {
+            log.warn("usedFields中无动态字段对应的表名");
+            throw new RuntimeException("指标参数值未配置动态字段表");
+        }
+
         schema.append("【Schema】\n");
 
         for (String tableName : tableNames) {
             List<ColumnInfo> columns = schemaQueryService.queryTableColumns(tableName);
             if (columns.isEmpty()) {
-                log.warn("未查询到表结构: {}", tableName);
-                continue;
+                YmsMetrParaValConf sample = usedFields.stream()
+                        .filter(f -> tableName.equals(f.getParamTableName()))
+                        .findFirst().orElse(null);
+                String detail = sample != null
+                        ? String.format("料号=%s, 动态字段=%s, 表名=%s", sample.getProductCode(), sample.getParamName(), tableName)
+                        : "表名=" + tableName;
+                log.warn("未查询到表结构: {}", detail);
+                throw new RuntimeException("未查询到表结构，配置异常: " + detail);
             }
 
             schema.append("# Table: ").append(tableName).append("\n");
@@ -384,21 +408,25 @@ public class SqlGenerateService {
 
     // ==================== 字段/表信息构建 ====================
 
-    private Map<String, YmsMetrParaConf> getFieldDescriptions(List<YmsMetrParaValConf> usedFields) {
-        Map<String, YmsMetrParaConf> paraConfMap = new HashMap<>();
+    private void enrichColNames(List<YmsMetrParaValConf> usedFields) {
+        List<String> codes = usedFields.stream()
+                .map(YmsMetrParaValConf::getParamCol)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        if (codes.isEmpty()) {
+            throw new RuntimeException("请先配置计算公式指标参数值");
+        }
+        Map<String, String> codeToNameMap = paraConfService.listByCodes(codes).stream()
+                .collect(Collectors.toMap(YmsMetrParaConf::getParaColCode, YmsMetrParaConf::getParaColName, (a, b) -> a));
         for (YmsMetrParaValConf field : usedFields) {
             if (field.getParamName() != null) {
-                YmsMetrParaConf paraConf = paraConfService.getByCode(field.getParamName());
-                if (paraConf != null) {
-                    paraConfMap.put(field.getParamName(), paraConf);
-                }
+                field.setColName(codeToNameMap.get(field.getParamName()));
             }
         }
-        return paraConfMap;
     }
 
-    private List<ExpressionResponse.FieldInfo> buildFieldInfos(List<YmsMetrParaValConf> usedFields,
-                                                                Map<String, YmsMetrParaConf> paraConfMap) {
+    private List<ExpressionResponse.FieldInfo> buildFieldInfos(List<YmsMetrParaValConf> usedFields) {
         List<ExpressionResponse.FieldInfo> fieldInfos = new ArrayList<>();
         for (YmsMetrParaValConf field : usedFields) {
             ExpressionResponse.FieldInfo fi = new ExpressionResponse.FieldInfo();
@@ -407,10 +435,7 @@ public class SqlGenerateService {
             fi.setTableName(field.getParamTableName());
             fi.setParamCol(field.getParamCol());
             fi.setDynamic("D".equalsIgnoreCase(field.getParamType()));
-
-            YmsMetrParaConf paraConf = paraConfMap.get(field.getParamName());
-            fi.setFieldDesc(paraConf != null && paraConf.getParaColName() != null
-                    ? paraConf.getParaColName() : field.getParamCol());
+            fi.setFieldDesc(field.getColName() != null ? field.getColName() : field.getParamCol());
             fieldInfos.add(fi);
         }
         return fieldInfos;

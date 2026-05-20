@@ -1,11 +1,12 @@
 package com.glory.data.ai.workflow.node;
 
+import com.glory.data.ai.dto.ExpressionRequest;
+import com.glory.data.ai.dto.ExpressionResponse;
 import com.glory.data.ai.service.SqlGenerateService;
 import com.glory.data.ai.workflow.state.WfNodeState;
 import com.glory.data.ai.workflow.state.WfState;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -15,24 +16,20 @@ import java.util.function.Consumer;
 public class SqlGenerateNode extends AbstractWfNode {
 
     private final SqlGenerateService sqlGenerateService;
-    private final String expression;
+    private final String expressionCode;
     private final String factoryId;
     private final String productCode;
     private final String stepCode;
-    private final String metricsId;
-    private final String metricsRuleId;
 
     public SqlGenerateNode(String nodeUuid, WfState wfState, SqlGenerateService sqlGenerateService,
-                           String expression, String factoryId, String productCode,
+                           String expressionCode, String factoryId, String productCode,
                            String stepCode, String metricsId, String metricsRuleId) {
         super(nodeUuid, "SQL_GENERATE", wfState);
         this.sqlGenerateService = sqlGenerateService;
-        this.expression = expression;
+        this.expressionCode = expressionCode;
         this.factoryId = factoryId;
         this.productCode = productCode;
         this.stepCode = stepCode;
-        this.metricsId = metricsId;
-        this.metricsRuleId = metricsRuleId;
     }
 
     @Override
@@ -40,17 +37,23 @@ public class SqlGenerateNode extends AbstractWfNode {
         log.info("处理SQL生成节点: {}", nodeUuid);
 
         // 设置输入
-        nodeState.addInput("expression", expression);
+        nodeState.addInput("expressionCode", expressionCode);
         nodeState.addInput("factoryId", factoryId);
         inputCallback.accept(nodeState);
 
         try {
-            // 生成SQL
-            String sql = sqlGenerateService.generateSql(expression, factoryId, productCode,
-                    stepCode, metricsId, metricsRuleId);
+            // 构建请求并生成SQL
+            ExpressionRequest req = new ExpressionRequest();
+            req.setExpressionCode(expressionCode);
+            req.setFactoryId(factoryId);
+            req.setProductCode(productCode);
+            req.setStepCode(stepCode);
+            ExpressionResponse response = sqlGenerateService.generate(req);
 
             // 设置输出
-            nodeState.addOutput("sql", sql);
+            nodeState.addOutput("sql", response.getSqlTemplate());
+            nodeState.addOutput("fields", response.getFields());
+            nodeState.addOutput("tables", response.getTables());
             nodeState.setCompleted(true);
             outputCallback.accept(nodeState);
 

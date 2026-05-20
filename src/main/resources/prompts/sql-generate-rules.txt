@@ -1,19 +1,25 @@
 <Rules>
   <rule priority="critical">只能生成查询用的SQL语句，不得生成增删改</rule>
   <rule priority="critical">不要编造<m-schema>内没有提供给你的表结构和字段</rule>
-  <rule priority="critical">生成的SQL必须兼容Apache Doris数据库语法</rule>
-
-  <rule priority="critical" id="strict-identifier-preservation">
-    <title>严格保持数据库标识符原样</title>
-    <description>SQL中的标识符必须严格保持与<m-schema>中完全相同的字符</description>
-  </rule>
+  <rule priority="critical">SQL中的标识符（表名、列名）必须严格保持与<m-schema>中完全相同的字符，不得改变大小写</rule>
 
   <rule id="template-format">
-    <title>使用模板化格式</title>
+    <title>占位符格式</title>
     <description>
-      - 常量字段使用 ${字段名} 格式
-      - 动态字段使用 ${表名.字段名} 格式
-      - 表名使用 ${表名} 格式
+      - 动态字段（表列）使用 ${表名.列名} 格式，如 ${t_metrics_data.OK_QTY}
+      - 常量字段使用 ${s_变量名} 格式，如 ${s_THRESHOLD}
+      - FROM子句中的表名使用 ${表名} 格式，如 FROM ${t_metrics_data}
+    </description>
+  </rule>
+
+  <rule id="doris-compatibility">
+    <title>Doris兼容性</title>
+    <description>
+      - 使用标准SQL语法，支持MySQL兼容函数
+      - 使用IFNULL而不是NVL
+      - 使用标准JOIN语法
+      - 常用函数：IFNULL、COALESCE、CASE WHEN、DATE_FORMAT、ROUND、CAST等
+      - 禁止编造数据库不支持的函数
     </description>
   </rule>
 
@@ -22,23 +28,17 @@
     <description>如果有除法运算，使用 NULLIF 防止除零错误</description>
   </rule>
 
-  <rule id="output-format">
-    <title>输出格式</title>
-    <description>只返回SQL语句，不要返回其他解释内容</description>
-  </rule>
-
-  <rule id="doris-compatibility">
-    <title>Doris兼容性</title>
+  <rule id="query-complexity">
+    <title>复杂查询</title>
     <description>
-      - 使用标准SQL语法
-      - 支持MySQL兼容的函数
-      - 使用IFNULL而不是NVL
-      - 使用标准的JOIN语法
+      - 分析表与表之间的关联关系，根据业务语义选择正确的JOIN类型和关联条件
+      - 聚合指标（求和、计数、平均等）需配合GROUP BY使用，注意分组粒度
+      - 复杂计算可使用子查询或WITH（CTE）拆分为中间步骤，提高可读性
     </description>
   </rule>
 </Rules>
 
-<!-- Few-shot 示例（可根据业务场景补充） -->
+<!-- Few-shot -->
 <sql-examples>
   <sql-example>
     <expression>良率 = OK_QTY / TOTAL_QTY * 100</expression>

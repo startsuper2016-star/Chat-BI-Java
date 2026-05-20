@@ -43,6 +43,33 @@ public class YmsMetrParaValConfService extends ServiceImpl<YmsMetrParaValConfMap
     }
 
     /**
+     * 根据规则ID查询关联的字段配置
+     */
+    public List<YmsMetrParaValConf> listByRuleId(String metricsRuleId) {
+        LambdaQueryWrapper<YmsMetrParaValConf> wrapper = new LambdaQueryWrapper<YmsMetrParaValConf>()
+                .select(YmsMetrParaValConf::getParamName, YmsMetrParaValConf::getParamCol,
+                        YmsMetrParaValConf::getParamValue, YmsMetrParaValConf::getParamTableName,
+                        YmsMetrParaValConf::getParamType, YmsMetrParaValConf::getMetricsRuleId,
+                        YmsMetrParaValConf::getProductCode)
+                .eq(YmsMetrParaValConf::getMetricsRuleId, metricsRuleId);
+        return baseMapper.selectList(wrapper);
+    }
+
+    /**
+     * 根据规则ID + 业务上下文查询字段配置
+     * productCode 区分不同业务场景的参数值
+     */
+    public List<YmsMetrParaValConf> listByRuleIdAndContext(String metricsRuleId) {
+        LambdaQueryWrapper<YmsMetrParaValConf> wrapper = new LambdaQueryWrapper<YmsMetrParaValConf>()
+                .select(YmsMetrParaValConf::getParamName, YmsMetrParaValConf::getParamCol,
+                        YmsMetrParaValConf::getParamValue, YmsMetrParaValConf::getParamTableName,
+                        YmsMetrParaValConf::getParamType, YmsMetrParaValConf::getMetricsRuleId,
+                        YmsMetrParaValConf::getProductCode)
+                .eq(YmsMetrParaValConf::getMetricsRuleId, metricsRuleId);
+        return baseMapper.selectList(wrapper);
+    }
+
+    /**
      * 查询规则下的参数值列表
      */
     public List<String> listParamValuesByRuleId(String ruleId, String factoryId) {

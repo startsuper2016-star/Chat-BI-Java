@@ -18,6 +18,16 @@ public class YmsMetrParaConfService extends ServiceImpl<YmsMetrParaConfMapper, Y
         );
     }
 
+    public List<YmsMetrParaConf> listByCodes(List<String> codes) {
+        if (codes == null || codes.isEmpty()) {
+            return List.of();
+        }
+        return baseMapper.selectList(
+                new LambdaQueryWrapper<YmsMetrParaConf>()
+                        .in(YmsMetrParaConf::getParaColCode, codes)
+        );
+    }
+
     public List<YmsMetrParaConf> search(String colName, String industryType, int limit) {
         return baseMapper.selectList(
                 new LambdaQueryWrapper<YmsMetrParaConf>()
