@@ -20,7 +20,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,6 +39,17 @@ public class ChatService {
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     /**
+     * 构建自定义参数（包含 thinking 模式配置）
+     */
+    private Map<String, Object> buildCustomParameters() {
+        Map<String, Object> params = new HashMap<>();
+        if (Boolean.TRUE.equals(chatModelConfig.getEnableThinking())) {
+            params.put("enable_thinking", true);
+        }
+        return params.isEmpty() ? null : params;
+    }
+
+    /**
      * SSE 流式对话
      */
     public SseEmitter chat(ChatRequest request) {
@@ -44,11 +57,15 @@ public class ChatService {
 
         executor.submit(() -> {
             try {
-                OpenAiChatModel model = OpenAiChatModel.builder()
+                Map<String, Object> customParams = buildCustomParameters();
+                var builder = OpenAiChatModel.builder()
                         .baseUrl(chatModelConfig.getApiHost())
                         .apiKey(chatModelConfig.getApiKey())
-                        .modelName(chatModelConfig.getModelName())
-                        .build();
+                        .modelName(chatModelConfig.getModelName());
+                if (customParams != null) {
+                    builder.customParameters(customParams);
+                }
+                OpenAiChatModel model = builder.build();
 
                 SqlAgent agent = AiServices.builder(SqlAgent.class)
                         .chatModel(model)
@@ -56,6 +73,8 @@ public class ChatService {
                         .build();
 
                 String result = agent.getData(request.getQuery());
+
+                // 发送结果
                 emitter.send(result);
                 emitter.complete();
             } catch (Exception e) {
@@ -80,11 +99,15 @@ public class ChatService {
 
         executor.submit(() -> {
             try {
-                OpenAiStreamingChatModel model = OpenAiStreamingChatModel.builder()
+                Map<String, Object> customParams = buildCustomParameters();
+                var builder = OpenAiStreamingChatModel.builder()
                         .baseUrl(chatModelConfig.getApiHost())
                         .apiKey(chatModelConfig.getApiKey())
-                        .modelName(chatModelConfig.getModelName())
-                        .build();
+                        .modelName(chatModelConfig.getModelName());
+                if (customParams != null) {
+                    builder.customParameters(customParams);
+                }
+                OpenAiStreamingChatModel model = builder.build();
 
                 List<ChatMessage> messages = new ArrayList<>();
                 messages.add(new dev.langchain4j.data.message.SystemMessage("""
@@ -97,9 +120,16 @@ public class ChatService {
                 messages.add(UserMessage.userMessage(request.getQuery()));
 
                 model.chat(messages, new StreamingChatResponseHandler() {
+                    private boolean thinkingSent = false;
+
                     @Override
                     public void onPartialResponse(String partialResponse) {
                         try {
+                            // 如果开启 thinking 模式，先发送 thinking 标记
+                            if (Boolean.TRUE.equals(chatModelConfig.getEnableThinking()) && !thinkingSent) {
+                                emitter.send("[Thinking] 思考中...\n\n");
+                                thinkingSent = true;
+                            }
                             emitter.send(partialResponse);
                         } catch (IOException e) {
                             log.error("SSE send error", e);
@@ -108,6 +138,18 @@ public class ChatService {
 
                     @Override
                     public void onCompleteResponse(ChatResponse completeResponse) {
+                        // 尝试获取 thinking 内容
+                        if (Boolean.TRUE.equals(chatModelConfig.getEnableThinking()) &&
+                            completeResponse != null && completeResponse.aiMessage() != null) {
+                            String thinking = completeResponse.aiMessage().thinking();
+                            if (thinking != null && !thinking.isEmpty()) {
+                                try {
+                                    emitter.send("\n\n[Thinking Content]\n" + thinking + "\n\n[Answer]\n");
+                                } catch (IOException e) {
+                                    log.error("SSE send thinking error", e);
+                                }
+                            }
+                        }
                         emitter.complete();
                     }
 
@@ -140,11 +182,15 @@ public class ChatService {
      * 同步对话（非流式）
      */
     public String chatSync(ChatRequest request) {
-        OpenAiChatModel model = OpenAiChatModel.builder()
+        Map<String, Object> customParams = buildCustomParameters();
+        var builder = OpenAiChatModel.builder()
                 .baseUrl(chatModelConfig.getApiHost())
                 .apiKey(chatModelConfig.getApiKey())
-                .modelName(chatModelConfig.getModelName())
-                .build();
+                .modelName(chatModelConfig.getModelName());
+        if (customParams != null) {
+            builder.customParameters(customParams);
+        }
+        OpenAiChatModel model = builder.build();
 
         SqlAgent agent = AiServices.builder(SqlAgent.class)
                 .chatModel(model)

@@ -123,7 +123,7 @@ public class SqlGenerateService {
     private String callLlm(String expression, String expressionDesc, String naturalQuery,
                             String mSchema, String sampleData, String fieldDesc, String feedback) {
         try {
-            OpenAiChatModel model = OpenAiChatModel.builder()
+            var builder = OpenAiChatModel.builder()
                     .baseUrl(chatModelConfig.getApiHost())
                     .apiKey(chatModelConfig.getApiKey())
                     .modelName(chatModelConfig.getModelName())
@@ -132,8 +132,16 @@ public class SqlGenerateService {
                     .timeout(chatModelConfig.getTimeout())
                     .maxRetries(chatModelConfig.getMaxRetries())
                     .logRequests(chatModelConfig.getLogRequests())
-                    .logResponses(chatModelConfig.getLogResponses())
-                    .build();
+                    .logResponses(chatModelConfig.getLogResponses());
+
+            // 添加 thinking 模式配置
+            if (Boolean.TRUE.equals(chatModelConfig.getEnableThinking())) {
+                builder.customParameters(Map.of("enable_thinking", true));
+            }else{
+                builder.customParameters(Map.of("enable_thinking", false));
+            }
+
+            OpenAiChatModel model = builder.build();
 
             List<ChatMessage> messages = new ArrayList<>();
 
@@ -184,6 +192,16 @@ public class SqlGenerateService {
             }
 
             ChatResponse response = model.chat(messages);
+
+            // 输出 thinking 内容（如果存在）
+            if (Boolean.TRUE.equals(chatModelConfig.getEnableThinking()) &&
+                response.aiMessage() != null && response.aiMessage().thinking() != null) {
+                String thinking = response.aiMessage().thinking();
+                if (!thinking.isEmpty()) {
+                    log.info("[Thinking] {}", thinking);
+                }
+            }
+
             return response.aiMessage().text();
         } catch (Exception e) {
             log.error("LLM调用失败", e);
@@ -305,7 +323,7 @@ public class SqlGenerateService {
             List<YmsMetrParaValConf> fields = entry.getValue();
             YmsMetrParaValConf sample = fields.get(0);
 
-            xml.append("  <业务场景 productCode=\"").append(productCode).append("\"");
+          //  xml.append("  <业务场景 productCode=\"").append(productCode).append("\"");
             appendAttr(xml, "productName", sample.getProductName());
             appendAttr(xml, "productType", sample.getProductType());
             appendAttr(xml, "productGrade", sample.getProductGrade());
@@ -318,7 +336,7 @@ public class SqlGenerateService {
                 appendVariableNode(xml, field, duplicateNames, "    ");
             }
 
-            xml.append("  </业务场景>\n");
+          //  xml.append("  </业务场景>\n");
         }
 
         // 无 productCode 的字段
@@ -508,6 +526,9 @@ public class SqlGenerateService {
         if (sql == null || sql.isBlank() || usedFields == null || usedFields.isEmpty()) {
             return sql;
         }
+
+        // 规范化空白：将换行符、制表符、多余空格压缩为单个空格
+        sql = sql.replaceAll("[\\r\\n\\t]+", " ").replaceAll(" {2,}", " ").trim();
 
         Set<String> duplicateNames = findDuplicateNames(usedFields);
 

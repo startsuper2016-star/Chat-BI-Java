@@ -49,6 +49,35 @@
       - 在 warnings 中注明哪些值做了简繁体转换，提醒人工确认繁体写法是否正确
     </description>
   </rule>
+
+  <rule id="common-fields">
+    <title>常用计算字段自动补充</title>
+    <description>
+      以下是常用计算字段的别名规范。这些字段不是表中的源列，而是通过计算得出的结果，必须使用指定的别名。
+
+      计算字段清单：
+      | 中文名 | 别名 | 计算公式 | 说明 |
+      |--------|------|----------|------|
+      | 总量 | TOTAL_QTY | SUM(相关数量列) 或源列直接引用 | 生产总量 |
+      | 良品数 | PASS_QTY | SUM(良品数量列) 或源列直接引用 | 良品数量 |
+      | 不良数 | FAIL_QTY | SUM(不良数量列) 或 TOTAL_QTY - PASS_QTY | 不良品数量 |
+      | 良率 | YIELD | PASS_QTY / NULLIF(TOTAL_QTY, 0) * 100 | 良品率百分比 |
+      | 不良率 | FAIL_RATE | FAIL_QTY / NULLIF(TOTAL_QTY, 0) * 100 | 不良品率百分比 |
+      | 横坐标维度 | X_DIMENSION | 时间/站点/产品等分组字段 | 图表横坐标维度 |
+      | 在制品数量 | WIP_QTY | SUM(WIP相关列) 或源列直接引用 | 在制品数量 |
+
+      触发规则（根据用户查询意图自动补充相关计算字段）：
+      - 查询涉及"良率"时，同时输出：TOTAL_QTY, PASS_QTY, AS YIELD
+      - 查询涉及"不良率"时，同时输出：TOTAL_QTY, FAIL_QTY, AS FAIL_RATE
+      - 查询涉及"不良数"时，同时输出：TOTAL_QTY, PASS_QTY, FAIL_QTY
+      - 查询涉及图表/趋势时，补充 X_DIMENSION 作为分组字段
+      - 查询涉及"在制品"时，输出 WIP_QTY
+
+      示例：
+      - 用户查询"良率" → SELECT ..., TOTAL_QTY, PASS_QTY, PASS_QTY / NULLIF(TOTAL_QTY, 0) * 100 AS YIELD ...
+      - 用户查询"不良分析" → SELECT ..., TOTAL_QTY, PASS_QTY, FAIL_QTY, FAIL_QTY / NULLIF(TOTAL_QTY, 0) * 100 AS FAIL_RATE ...
+    </description>
+  </rule>
 </Rules>
 
 <!-- Few-shot -->

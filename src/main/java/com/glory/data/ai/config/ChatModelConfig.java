@@ -26,6 +26,8 @@ public class ChatModelConfig {
     private Boolean logRequests = false;
     /** 是否记录响应日志 */
     private Boolean logResponses = false;
+    /** 是否开启思考模式（Qwen3 等模型支持） */
+    private Boolean enableThinking = false;
 
     public Duration getTimeout() {
         return Duration.ofSeconds(timeoutSeconds);

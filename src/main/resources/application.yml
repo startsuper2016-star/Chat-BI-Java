@@ -2,7 +2,7 @@ spring:
   application:
     name: chatBI
   profiles:
-    active: dev
+    active: flow
 server:
   port: 6039
   servlet:
