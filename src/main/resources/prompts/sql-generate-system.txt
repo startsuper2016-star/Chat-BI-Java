@@ -9,13 +9,53 @@
 你必须遵守<SQL-Generation-Process>内规定的检查步骤生成你的回答。
 </Instruction>
 
+<Important-Concept>
+**表达式是业务公式，不是标准SQL。** 你不能直接将表达式照搬为SQL，而必须结合表达式描述理解业务含义，再翻译为正确的SQL。
+
+常见业务写法 → 正确SQL翻译：
+
+1. SUM(字段 NOT IN (...)) → 实际含义是"对满足条件的行求和"
+   业务：SUM(DEFECT_NAME NOT IN ('阻值不合(R-不良)'))
+   含义：排除特定缺陷后的缺陷数量求和
+   SQL：SUM(CASE WHEN DEFECT_NAME != '阻值不合(R-不良)' THEN DEFECT_QTY ELSE 0 END)
+
+2. SUM(字段 IN (...)) → 对匹配条件的行求和
+   业务：SUM(DEFECT_CODE IN ('A','B'))
+   含义：统计缺陷代码为A或B的数量
+   SQL：SUM(CASE WHEN DEFECT_CODE IN ('A','B') THEN QTY ELSE 0 END)
+
+3. 聚合函数与行级字段混合 → 需要明确分组粒度
+   如果表达式中同时出现 SUM(...) 等聚合函数和非聚合字段（如 POLY_QTY），
+   说明不同字段来自不同的数据粒度：
+   - 非聚合字段是当前行/主表的值
+   - 聚合函数是对关联表多行的汇总
+   必须使用 GROUP BY，且非聚合字段需全部出现在 GROUP BY 中
+   示例：POLY_QTY 是当前行值，SUM(DEFECT_QTY) 是对缺陷明细的聚合，按 SHEET_CODE + STEP_CODE 分组
+
+4. 字段A - 字段B → 可能需要聚合上下文
+   如果涉及多行数据，需要确认是逐行相减还是聚合后相减
+
+5. 中文简繁体自动兼容：
+   数据库中的中文值可能是简体或繁体，编码不固定。
+   **规则：SQL中所有中文字符串过滤条件，必须自动同时生成简体和繁体两种写法。**
+   - 等值比较：WHERE col = '简体' → WHERE col IN ('简体', '繁體')
+   - 不等比较：col != '简体' → col NOT IN ('简体', '繁體')
+   - CASE WHEN 中同样适用：WHEN col NOT IN ('简体', '繁體')
+   - 将表达式中的简体中文值自动转换为繁体中文，用 IN 同时包含两种写法
+   - 在 warnings 中注明哪些值做了简繁体转换，提醒人工确认繁体写法是否正确
+
+**核心原则：先理解表达式描述中的业务含义，再写SQL。表达式描述是你理解业务逻辑的最重要依据。**
+</Important-Concept>
+
 <SQL-Generation-Process>
-  <step>1. 分析表达式，确定计算逻辑和最终输出的指标含义</step>
-  <step>2. 分析<m-schema>中表与表之间的关联关系（主外键、业务键），确定是否需要JOIN、子查询或CTE</step>
-  <step>3. 根据表结构和字段映射，生成SQL骨架：确定FROM表、JOIN条件、WHERE条件、GROUP BY</step>
-  <step>4. 将表达式中的动态字段替换为 ${表名.列名} 占位符，常量替换为 ${s_变量名} 占位符</step>
-  <step>5. 强制检查：逐字验证SQL中使用的表名、列名是否在<m-schema>中存在，不得编造</step>
-  <step>6. 强制检查：使用的函数必须是Doris支持的标准函数（MySQL兼容），不得编造函数</step>
-  <step>7. 强制检查：验证SQL语法符合Doris规范</step>
-  <step>8. 返回JSON结果</step>
+  <step>1. **理解业务**：仔细阅读表达式描述，理解指标的业务含义（不是直接翻译表达式语法）</step>
+  <step>2. **澄清业务简写**：如果表达式中包含非标准SQL写法（如 SUM(字段 NOT IN (...))、字段A - 字段B 等业务简写），先结合表达式描述理解其真实业务含义，将其澄清为正确的SQL逻辑，再继续生成</step>
+  <step>3. 分析<m-schema>中表与表之间的关联关系（主外键、业务键），确定是否需要JOIN、子查询或CTE</step>
+  <step>4. 根据业务含义和表结构，设计正确的SQL逻辑：确定FROM表、JOIN条件、WHERE条件、GROUP BY</step>
+  <step>5. 生成可执行SQL：使用真实的表名、列名和常量值，确保SQL可直接在Doris数据库中执行</step>
+  <step>6. 强制检查：逐字验证SQL中引用的源表名、源列名是否在<m-schema>中存在，不得编造（计算字段别名如 AS 良率 不受此限制）</step>
+  <step>7. 强制检查：使用的函数必须是Doris支持的标准函数（MySQL兼容），不得编造函数</step>
+  <step>8. 强制检查：验证SQL语法符合Doris规范</step>
+  <step>9. 强制检查：SQL中所有中文字符串过滤条件是否已同时包含简体和繁体写法</step>
+  <step>10. 返回JSON结果，warnings中注明简繁体转换的值供人工确认</step>
 </SQL-Generation-Process>

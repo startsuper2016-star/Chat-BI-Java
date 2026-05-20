@@ -52,8 +52,6 @@ public class SqlGenerateNode extends AbstractWfNode {
 
             // 设置输出
             nodeState.addOutput("sql", response.getSqlTemplate());
-            nodeState.addOutput("fields", response.getFields());
-            nodeState.addOutput("tables", response.getTables());
             nodeState.setCompleted(true);
             outputCallback.accept(nodeState);
 

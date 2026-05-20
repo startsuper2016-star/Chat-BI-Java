@@ -1,4 +1,4 @@
-请根据以下指标计算表达式生成SQL模板：
+请根据以下指标计算表达式生成可执行的SQL语句：
 
 <expression-info>
 表达式: ${expression}
@@ -8,13 +8,19 @@ ${naturalQuery}
 </expression-info>
 
 要求：
-1. 参考上方表达式信息中的字段映射关系和占位符格式
-2. 动态字段使用 ${表名.列名} 格式，常量使用 ${s_变量名} 格式
-3. 生成完整的SELECT语句模板
+1. 参考 <expression-info> 理解表达式的业务含义
+2. 生成可直接在Apache Doris数据库中执行的SQL语句（使用真实的表名、列名和常量值）
+3. 不要使用占位符或模板语法，直接写入真实的值
 4. 确保SQL兼容Apache Doris数据库
 5. 使用NULLIF防止除零错误
 
-请以JSON格式返回，格式如下：
-{"sqlTemplate": "SELECT ${t_metrics_data.PROD_CODE} AS PROD_CODE, ${t_metrics_data.STEP_CODE} AS STEP_CODE, ${t_metrics_data.OK_QTY} / NULLIF(${t_metrics_data.TOTAL_QTY}, 0) * 100 AS RATE FROM ${t_metrics_data}"}
+成功时返回：
+{"success":true,"sqlTemplate":"SELECT t.PROD_CODE, t.OK_QTY / NULLIF(t.TOTAL_QTY, 0) * 100 AS RATE FROM t_metrics_data t","warnings":[]}
 
-注意：只返回JSON，不要返回其他内容。
+失败时返回（如字段在表结构中不存在、表达式无法解析等）：
+{"success":false,"message":"无法生成SQL：XXX字段在表结构中不存在"}
+
+注意：
+- 只返回JSON，不要返回其他内容
+- 如果发现表达式中的变量在 <m-schema> 的表结构中找不到对应列，返回 success=false 并说明原因
+- warnings 中记录需要人工确认的事项（如常量存在多个不同值）

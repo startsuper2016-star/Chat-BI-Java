@@ -1,14 +1,15 @@
 <Rules>
   <rule priority="critical">只能生成查询用的SQL语句，不得生成增删改</rule>
-  <rule priority="critical">不要编造<m-schema>内没有提供给你的表结构和字段</rule>
+  <rule priority="critical">SQL中引用的源表名和源列名必须存在于<m-schema>中，不得编造。计算字段（如 OK_QTY / TOTAL_QTY * 100 AS 良率）是从已有列派生的，允许使用。</rule>
   <rule priority="critical">SQL中的标识符（表名、列名）必须严格保持与<m-schema>中完全相同的字符，不得改变大小写</rule>
 
-  <rule id="template-format">
-    <title>占位符格式</title>
+  <rule id="executable-sql">
+    <title>生成可执行SQL</title>
     <description>
-      - 动态字段（表列）使用 ${表名.列名} 格式，如 ${t_metrics_data.OK_QTY}
-      - 常量字段使用 ${s_变量名} 格式，如 ${s_THRESHOLD}
-      - FROM子句中的表名使用 ${表名} 格式，如 FROM ${t_metrics_data}
+      - 使用真实的表名、列名和常量值，生成可直接在数据库中执行的SQL
+      - 不要使用占位符或模板语法
+      - 常量值直接写入SQL（如 0.0734、200、1200 等）
+      - 表名和列名直接使用 <m-schema> 中的真实名称
     </description>
   </rule>
 
@@ -36,12 +37,80 @@
       - 复杂计算可使用子查询或WITH（CTE）拆分为中间步骤，提高可读性
     </description>
   </rule>
+
+  <rule id="encoding-compat">
+    <title>中文简繁体自动兼容</title>
+    <description>
+      数据库中的中文值可能是简体或繁体，编码不固定。
+      - SQL中所有中文字符串过滤条件，必须自动同时生成简体和繁体两种写法
+      - 等值比较：col = '简体' → col IN ('简体', '繁體')
+      - 不等比较：col != '简体' → col NOT IN ('简体', '繁體')
+      - 将表达式中的简体中文值自动转换为繁体中文，用 IN/NOT IN 同时包含两种写法
+      - 在 warnings 中注明哪些值做了简繁体转换，提醒人工确认繁体写法是否正确
+    </description>
+  </rule>
 </Rules>
 
 <!-- Few-shot -->
 <sql-examples>
+  <!-- 简单单表 -->
   <sql-example>
     <expression>良率 = OK_QTY / TOTAL_QTY * 100</expression>
-    <sql>SELECT ${t_metrics_data.OK_QTY} / NULLIF(${t_metrics_data.TOTAL_QTY}, 0) * 100 AS 良率 FROM ${t_metrics_data}</sql>
+    <expression-desc>良品数量除以总数量乘以100，计算良率百分比</expression-desc>
+    <sql>SELECT t.OK_QTY / NULLIF(t.TOTAL_QTY, 0) * 100 AS 良率 FROM BUS_METRICS_DATA t</sql>
+  </sql-example>
+
+  <!-- 多表JOIN + 聚合 -->
+  <sql-example>
+    <expression>不良率 = SUM(DEFECT_QTY) / TOTAL_QTY * 100</expression>
+    <expression-desc>各站点不良品数量之和除以总数量乘以100，按站点分组计算不良率</expression-desc>
+    <sql>
+      SELECT d.STEP_CODE, SUM(d.DEFECT_QTY) / NULLIF(r.TOTAL_QTY, 0) * 100 AS 不良率
+      FROM BUS_DEFECT_DATA d
+      JOIN BUS_METRICS_DATA r ON d.SHEET_CODE = r.SHEET_CODE AND d.STEP_CODE = r.STEP_CODE
+      GROUP BY d.STEP_CODE, r.TOTAL_QTY
+    </sql>
+  </sql-example>
+
+  <!-- CASE WHEN + 过滤（简繁体兼容示例） -->
+  <sql-example>
+    <expression>特定不良占比 = SUM(CASE WHEN DEFECT_CODE='R-不良' THEN QTY ELSE 0 END) / TOTAL_QTY</expression>
+    <expression-desc>筛选R-不良类型的不良品数量除以总数量，计算特定不良占比</expression-desc>
+    <sql>
+      SELECT SUM(CASE WHEN t.DEFECT_CODE IN ('R-不良', 'R-不良') THEN t.QTY ELSE 0 END)
+             / NULLIF(r.TOTAL_QTY, 0) AS 特定不良占比
+      FROM BUS_DEFECT_DATA t
+      JOIN BUS_METRICS_DATA r ON t.SHEET_CODE = r.SHEET_CODE
+    </sql>
+  </sql-example>
+
+  <!-- 业务写法 SUM(NOT IN) + 简繁体兼容 -->
+  <sql-example>
+    <expression>净用量 = (POLY_QTY - SUM(DEFECT_NAME NOT IN ('阻值不合(R-不良)')) - (INGOT_LENGTH - 1200) * 0.0734 - 200 * 0.0734) / POLY_QTY</expression>
+    <expression-desc>POLY消耗量减去排除阻值不合后的缺陷重量，再减去尾部和头部损耗，除以POLY消耗量得到净用量比例</expression-desc>
+    <clarification>
+      1. 业务简写澄清："SUM(DEFECT_NAME NOT IN (...))" 不是标准SQL，实际含义是
+         对 DEFECT_NAME 不等于该值的行，对 DEFECT_QTY（缺陷重量）列求和。
+         正确写法：SUM(CASE WHEN DEFECT_NAME NOT IN ('阻值不合(R-不良)', '阻值不合(R-不良)') THEN DEFECT_QTY ELSE 0 END)
+         注意：简体'阻值不合(R-不良)'自动转换为繁体'阻值不合(R-不良)'，用 NOT IN 同时排除两种写法
+
+      2. 聚合作用域澄清：
+         - POLY_QTY、INGOT_LENGTH 是当前晶棒站点记录的行级值（每行一个晶棒）
+         - SUM(DEFECT_QTY) 是对该晶棒所有缺陷行的聚合（一个晶棒对应多行缺陷）
+         - 分组粒度：按 SHEET_CODE + STEP_CODE 分组（一个晶棒站点为一组）
+
+      3. SQL结构：需要 GROUP BY，非聚合字段必须出现在 GROUP BY 中
+    </clarification>
+    <sql>
+      SELECT a.SHEET_CODE, a.STEP_CODE,
+             (a.POLY_QTY
+             - SUM(CASE WHEN b.DEFECT_NAME NOT IN ('阻值不合(R-不良)', '阻值不合(R-不良)') THEN b.DEFECT_QTY ELSE 0 END)
+             - (a.INGOT_LENGTH - 1200) * 0.0734
+             - 200 * 0.0734)
+             / NULLIF(a.POLY_QTY, 0) AS 净用量
+      FROM BUS_INGOT_SUMMARY a
+      JOIN BUS_DEFECT_DATA b ON a.SHEET_CODE = b.SHEET_CODE AND a.STEP_CODE = b.STEP_CODE
+      GROUP BY a.SHEET_CODE, a.STEP_CODE, a.POLY_QTY, a.INGOT_LENGTH
+    </sql>
   </sql-example>
 </sql-examples>

@@ -36,7 +36,7 @@ public class YmsMetrParaValConfService extends ServiceImpl<YmsMetrParaValConfMap
         LambdaQueryWrapper<YmsMetrParaValConf> wrapper = new LambdaQueryWrapper<YmsMetrParaValConf>()
                 .select(YmsMetrParaValConf::getId, YmsMetrParaValConf::getParamName,
                         YmsMetrParaValConf::getParamCol, YmsMetrParaValConf::getParamValue,
-                        YmsMetrParaValConf::getParamTableName, YmsMetrParaValConf::getParamType,
+                        YmsMetrParaValConf::getParamType,
                         YmsMetrParaValConf::getMetricsRuleId)
                 .eq(factoryId != null && !factoryId.isEmpty(), YmsMetrParaValConf::getFactoryId, factoryId);
         return baseMapper.selectList(wrapper);
@@ -48,7 +48,7 @@ public class YmsMetrParaValConfService extends ServiceImpl<YmsMetrParaValConfMap
     public List<YmsMetrParaValConf> listByRuleId(String metricsRuleId) {
         LambdaQueryWrapper<YmsMetrParaValConf> wrapper = new LambdaQueryWrapper<YmsMetrParaValConf>()
                 .select(YmsMetrParaValConf::getParamName, YmsMetrParaValConf::getParamCol,
-                        YmsMetrParaValConf::getParamValue, YmsMetrParaValConf::getParamTableName,
+                        YmsMetrParaValConf::getParamValue,
                         YmsMetrParaValConf::getParamType, YmsMetrParaValConf::getMetricsRuleId,
                         YmsMetrParaValConf::getProductCode)
                 .eq(YmsMetrParaValConf::getMetricsRuleId, metricsRuleId);
@@ -62,10 +62,11 @@ public class YmsMetrParaValConfService extends ServiceImpl<YmsMetrParaValConfMap
     public List<YmsMetrParaValConf> listByRuleIdAndContext(String metricsRuleId) {
         LambdaQueryWrapper<YmsMetrParaValConf> wrapper = new LambdaQueryWrapper<YmsMetrParaValConf>()
                 .select(YmsMetrParaValConf::getParamName, YmsMetrParaValConf::getParamCol,
-                        YmsMetrParaValConf::getParamValue, YmsMetrParaValConf::getParamTableName,
+                        YmsMetrParaValConf::getParamValue,
                         YmsMetrParaValConf::getParamType, YmsMetrParaValConf::getMetricsRuleId,
                         YmsMetrParaValConf::getProductCode)
-                .eq(YmsMetrParaValConf::getMetricsRuleId, metricsRuleId);
+                .eq(YmsMetrParaValConf::getMetricsRuleId, metricsRuleId)
+                .eq(YmsMetrParaValConf::getProductCode,"ANP807P-MPZXX");
         return baseMapper.selectList(wrapper);
     }
 

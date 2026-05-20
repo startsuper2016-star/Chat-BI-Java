@@ -42,7 +42,7 @@ public class YmsMetrParaValConf {
     /** 参数值（常量字段的实际值） */
     private String paramValue;
     /** 参数所在表名（动态字段对应的表） */
-    private String paramTableName;
+    //private String paramTableName;
     /** 创建时间 */
     private LocalDateTime createTime;
     /** 创建人 */
