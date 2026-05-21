@@ -84,11 +84,18 @@ public class MysqlSchemaQueryService {
             return "SQL为空";
         }
         String trimmed = sql.trim();
-        if (!trimmed.toUpperCase().startsWith("SELECT")) {
-            return "仅允许SELECT查询";
+        String upper = trimmed.toUpperCase();
+        if (!upper.startsWith("SELECT") && !upper.startsWith("WITH")) {
+            return "仅允许SELECT/WITH查询";
         }
         try {
-            String wrapped = "SELECT * FROM (" + trimmed + ") __v LIMIT 2";
+            String wrapped;
+            if (upper.startsWith("WITH")) {
+                // WITH 查询不能作为子查询包装，直接追加 LIMIT 2 校验
+                wrapped = trimmed + " LIMIT 2";
+            } else {
+                wrapped = "SELECT * FROM (" + trimmed + ") __v LIMIT 2";
+            }
             mysqlMapper.executeRawSql(wrapped);
             return null;
         } catch (Exception e) {

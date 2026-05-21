@@ -76,14 +76,16 @@ public class ExpressionSqlProcessor {
         String feedback = "";
 
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
-            String result = callLlm(expression, expressionDesc, naturalQuery, mSchema, sampleData, fieldDesc, feedback);
+            String result = callLlm(expression, expressionDesc, naturalQuery, mSchema, sampleData, fieldDesc, feedback, lastResult);
 
             SqlTemplateResult parsed = sqlGenUtils.tryParseJson(result);
-            if (parsed != null) {
-                if (!parsed.isSuccess()) {
-                    log.info("LLM返回success=false: {}", parsed.getMessage());
-                    return result;
-                }
+            if (!parsed.isSuccess() && parsed.getMessage() != null && parsed.getMessage().startsWith("JSON解析失败: ")) {
+                // JSON 解析异常 → 将具体错误告诉模型，让它修正
+                feedback = "上次返回的内容不是合法的JSON格式，" + parsed.getMessage() + "，请严格按要求返回JSON对象";
+            } else if (!parsed.isSuccess()) {
+                log.info("LLM返回success=false: {}", parsed.getMessage());
+                return result;
+            } else {
                 List<String> errors = sqlGenUtils.validateSqlBasic(parsed.getSqlTemplate());
                 if (!errors.isEmpty()) {
                     feedback = "上次生成的JSON中sqlTemplate存在以下问题，请修正：\n" + String.join("\n", errors);
@@ -94,8 +96,6 @@ public class ExpressionSqlProcessor {
                     }
                     feedback = "上次生成的SQL执行失败，错误信息：" + execError + "，请修正后重新生成";
                 }
-            } else {
-                feedback = "上次返回的内容不是合法的JSON格式，请严格按要求返回JSON对象";
             }
 
             lastResult = result;
@@ -107,7 +107,7 @@ public class ExpressionSqlProcessor {
     }
 
     private String callLlm(String expression, String expressionDesc, String naturalQuery,
-                            String mSchema, String sampleData, String fieldDesc, String feedback) {
+                            String mSchema, String sampleData, String fieldDesc, String feedback, String previousResult) {
         try {
             OpenAiChatModel model = sqlGenUtils.buildChatModel();
             List<ChatMessage> messages = new ArrayList<>();
@@ -148,6 +148,10 @@ public class ExpressionSqlProcessor {
             messages.add(UserMessage.from(userQuestion));
 
             if (feedback != null && !feedback.isEmpty()) {
+                // 将上次AI生成的内容加入对话，让LLM知道自己的输出
+                if (previousResult != null && !previousResult.isEmpty()) {
+                    messages.add(AiMessage.from(previousResult));
+                }
                 messages.add(UserMessage.from(feedback));
             }
 

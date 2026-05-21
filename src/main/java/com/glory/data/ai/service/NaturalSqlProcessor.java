@@ -120,16 +120,18 @@ public class NaturalSqlProcessor {
         String lastResult = "";
         String feedback = "";
 
-        for (int attempt = 0; attempt <= maxRetries; attempt++) {
-            String result = callLlmInternal(naturalQuery, mSchema, sampleData, feedback);
+        //for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            String result = callLlmInternal(naturalQuery, mSchema, sampleData, feedback, lastResult);
 
-            SqlTemplateResult parsed = sqlGenUtils.tryParseJson(result);
-            if (parsed != null) {
-                if (!parsed.isSuccess()) {
-                    log.info("LLM返回success=false: {}", parsed.getMessage());
-                    return result;
-                }
-                List<String> errors = sqlGenUtils.validateSqlBasic(parsed.getSqlTemplate());
+          /*  SqlTemplateResult parsed = sqlGenUtils.tryParseJson(result);
+            if (!parsed.isSuccess() && parsed.getMessage() != null && parsed.getMessage().startsWith(SqlGenUtils.PARSE_ERROR_PREFIX)) {
+                // JSON 解析异常 → 将具体错误告诉模型，让它修正
+                feedback = "上次返回的内容不是合法的JSON格式，" + parsed.getMessage() + "，请严格按要求返回JSON对象";
+            } else if (!parsed.isSuccess()) {
+                log.info("LLM返回success=false: {}", parsed.getMessage());
+                return result;
+            } else {
+               *//* List<String> errors = sqlGenUtils.validateSqlBasic(parsed.getSqlTemplate());
                 if (!errors.isEmpty()) {
                     feedback = "上次生成的JSON中sqlTemplate存在以下问题，请修正：\n" + String.join("\n", errors);
                 } else {
@@ -138,20 +140,18 @@ public class NaturalSqlProcessor {
                         return result;
                     }
                     feedback = "上次生成的SQL执行失败，错误信息：" + execError + "，请修正后重新生成";
-                }
-            } else {
-                feedback = "上次返回的内容不是合法的JSON格式，请严格按要求返回JSON对象";
-            }
+                }*//*
+            }*/
 
-            lastResult = result;
-            log.warn("NL路径LLM输出校验失败(第{}次)，重试。feedback: {}", attempt + 1, feedback);
-        }
+           // lastResult = result;
+          //  log.warn("NL路径LLM输出校验失败(第{}次)，重试。feedback: {}", attempt + 1, feedback);
+       // }
 
-        log.error("NL路径LLM输出校验重试{}次后仍失败，返回最后一次结果", maxRetries);
-        return lastResult;
+     //   log.error("NL路径LLM输出校验重试{}次后仍失败，返回最后一次结果", maxRetries);
+        return result;
     }
 
-    private String callLlmInternal(String naturalQuery, String mSchema, String sampleData, String feedback) {
+    private String callLlmInternal(String naturalQuery, String mSchema, String sampleData, String feedback, String previousResult) {
         try {
             OpenAiChatModel model = sqlGenUtils.buildChatModel();
             List<ChatMessage> messages = new ArrayList<>();
@@ -187,6 +187,10 @@ public class NaturalSqlProcessor {
             messages.add(UserMessage.from(userPrompt));
 
             if (feedback != null && !feedback.isEmpty()) {
+                // 将上次AI生成的内容加入对话，让LLM知道自己的输出
+                if (previousResult != null && !previousResult.isEmpty()) {
+                    messages.add(AiMessage.from(previousResult));
+                }
                 messages.add(UserMessage.from(feedback));
             }
 

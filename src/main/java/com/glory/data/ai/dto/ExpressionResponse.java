@@ -1,14 +1,17 @@
 package com.glory.data.ai.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.util.List;
 
 @Data
 public class ExpressionResponse {
-    /** 是否生成成功 */
+    /** 是否生成成功（内部使用，外层Result已承载此信息） */
+    @JsonIgnore
     private boolean success;
-    /** 失败原因（success=false 时） */
+    /** 失败原因（内部使用，外层Result已承载此信息） */
+    @JsonIgnore
     private String message;
     /** 表达式编码 */
     private String expressionCode;
