@@ -7,9 +7,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -32,6 +31,18 @@ public class MysqlSchemaQueryService {
     }
 
     /**
+     * 查询所有表名及注释
+     */
+    public List<Map<String, Object>> queryAllTables() {
+        try {
+            return mysqlMapper.queryAllTables();
+        } catch (Exception e) {
+            log.error("查询所有表名失败", e);
+            return Collections.emptyList();
+        }
+    }
+
+    /**
      * 查询表的样本数据（前3行）
      */
     public List<Map<String, Object>> querySampleData(String tableName) {
@@ -40,6 +51,49 @@ public class MysqlSchemaQueryService {
         } catch (Exception e) {
             log.error("查询样本数据失败: {}", tableName, e);
             return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 按表名集合查询表注释 Map
+     */
+    public Map<String, String> queryTableCommentMap(Collection<String> tableNames) {
+        if (tableNames == null || tableNames.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        try {
+            return mysqlMapper.queryTableCommentsByNames(new ArrayList<>(tableNames)).stream()
+                    .filter(m -> m.get("TABLE_NAME") != null)
+                    .collect(Collectors.toMap(
+                            m -> ((String) m.get("TABLE_NAME")).toUpperCase(),
+                            m -> m.get("TABLE_COMMENT") != null ? m.get("TABLE_COMMENT").toString() : "",
+                            (a, b) -> a
+                    ));
+        } catch (Exception e) {
+            log.error("查询表注释映射失败", e);
+            return Collections.emptyMap();
+        }
+    }
+
+    /**
+     * 执行SQL校验（包装LIMIT 2，捕获错误）
+     * @return null表示成功，非null为错误信息
+     */
+    public String validateSqlExecution(String sql) {
+        if (sql == null || sql.isBlank()) {
+            return "SQL为空";
+        }
+        String trimmed = sql.trim();
+        if (!trimmed.toUpperCase().startsWith("SELECT")) {
+            return "仅允许SELECT查询";
+        }
+        try {
+            String wrapped = "SELECT * FROM (" + trimmed + ") __v LIMIT 2";
+            mysqlMapper.executeRawSql(wrapped);
+            return null;
+        } catch (Exception e) {
+            log.warn("SQL执行校验失败: {}", e.getMessage());
+            return e.getMessage();
         }
     }
 }

@@ -1,0 +1,20 @@
+请根据以下自然语言查询生成可执行的SQL语句：
+<nl-query>
+${naturalQuery}
+</nl-query>
+要求：
+1. 生成可直接在Apache Doris数据库中执行的SQL语句（使用真实的表名、列名和常量值）
+2. 确保SQL兼容Apache Doris数据库
+3. 使用NULLIF防止除零错误
+4. 分析表与表之间的关联关系，根据业务语义选择正确的JOIN类型和关联条件
+
+成功时返回：
+{"success":true,"sqlTemplate":"SELECT ... FROM ... WHERE ..."}
+
+失败时返回：
+{"success":false,"message":"无法生成SQL：原因说明"}
+
+注意：
+- 只返回JSON，不要返回其他内容
+- 使用真实的表名和列名，不得编造
+- SQL中所有中文字符串过滤条件，必须自动同时生成简体和繁体两种写法

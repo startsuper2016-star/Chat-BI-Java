@@ -1,0 +1,46 @@
+<Rules>
+  <rule priority="critical">只能生成查询用的SQL语句，不得生成增删改</rule>
+  <rule priority="critical">SQL中引用的源表名和源列名必须存在于<m-schema>中，不得编造。计算字段是从已有列派生的，允许使用。</rule>
+  <rule priority="critical">SQL中的标识符（表名、列名）必须严格保持与<m-schema>中完全相同的字符，不得改变大小写</rule>
+
+  <rule id="doris-compatibility">
+    <title>Doris兼容性</title>
+    <description>
+      - 使用标准SQL语法，支持MySQL兼容函数
+      - 使用IFNULL而不是NVL
+      - 使用标准JOIN语法
+      - 常用函数：IFNULL、COALESCE、CASE WHEN、DATE_FORMAT、ROUND、CAST等
+      - 禁止编造数据库不支持的函数
+    </description>
+  </rule>
+
+  <rule id="division-safety">
+    <title>除法安全</title>
+    <description>如果有除法运算，使用 NULLIF 防止除零错误</description>
+  </rule>
+
+  <rule id="query-complexity">
+    <title>复杂查询</title>
+    <description>
+      - 分析表与表之间的关联关系，根据业务语义选择正确的JOIN类型和关联条件
+      - 聚合指标（求和、计数、平均等）需配合GROUP BY使用，注意分组粒度
+      - 复杂计算可使用子查询或WITH（CTE）拆分为中间步骤，提高可读性
+    </description>
+  </rule>
+
+  <rule id="encoding-compat">
+    <title>中文简繁体自动兼容</title>
+    <description>
+      数据库中的中文值可能是简体或繁体，编码不固定。
+      - SQL中所有中文字符串过滤条件，必须自动同时生成简体和繁体两种写法
+      - 等值比较：col = '简体' → col IN ('简体', '繁體')
+      - 不等比较：col != '简体' → col NOT IN ('简体', '繁體')
+      - 将用户查询中的简体中文值自动转换为繁体中文，用 IN/NOT IN 同时包含两种写法
+      - 在 warnings 中注明哪些值做了简繁体转换，提醒人工确认繁体写法是否正确
+    </description>
+  </rule>
+</Rules>
+
+<!-- Few-shot -->
+<sql-examples>
+</sql-examples>
